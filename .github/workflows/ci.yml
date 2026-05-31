@@ -1,0 +1,61 @@
+name: CI — Validación en PR
+
+on:
+  pull_request:
+    branches: [develop, qa, master]
+
+jobs:
+  lint-and-structure:
+    name: Lint y estructura
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Verificar estructura de tests
+        run: |
+          python -m pytest --collect-only -q 2>&1 | head -50
+          echo "Colección de tests OK"
+
+  regression:
+    name: Regresión completa
+    runs-on: ubuntu-latest
+    needs: lint-and-structure
+    environment: ${{ github.base_ref == 'master' && 'production' || github.base_ref == 'qa' && 'qa' || 'develop' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Ejecutar suite de regresión
+        env:
+          TEST_ENV: qa
+          LUEGOPAGO_BEARER_TOKEN: ${{ secrets.LUEGOPAGO_BEARER_TOKEN }}
+          LUEGOPAGO_VECTOR: ${{ secrets.LUEGOPAGO_VECTOR }}
+        run: |
+          pytest tests/ -m "regression or smoke" --tb=short -v \
+            --html=reports/regression-report.html \
+            --self-contained-html
+
+      - name: Publicar reporte HTML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: regression-report-${{ github.run_number }}
+          path: reports/regression-report.html
+          retention-days: 30

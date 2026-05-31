@@ -1,0 +1,61 @@
+name: Regresión Manual
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Suite a ejecutar"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - smoke
+          - regression
+          - auth
+          - validation
+          - edge_case
+      environment:
+        description: "Ambiente"
+        required: true
+        default: "qa"
+        type: choice
+        options:
+          - qa
+
+jobs:
+  run-regression:
+    name: Ejecutar Regresión — ${{ inputs.suite }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Ejecutar suite seleccionada
+        env:
+          TEST_ENV: ${{ inputs.environment }}
+          LUEGOPAGO_BEARER_TOKEN: ${{ secrets.LUEGOPAGO_BEARER_TOKEN }}
+          LUEGOPAGO_VECTOR: ${{ secrets.LUEGOPAGO_VECTOR }}
+        run: |
+          if [ "${{ inputs.suite }}" = "all" ]; then
+            pytest tests/ -v --tb=short --html=reports/report.html --self-contained-html
+          else
+            pytest tests/ -m "${{ inputs.suite }}" -v --tb=short --html=reports/report.html --self-contained-html
+          fi
+
+      - name: Publicar reporte
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-${{ inputs.suite }}-${{ github.run_number }}
+          path: reports/report.html
+          retention-days: 30
